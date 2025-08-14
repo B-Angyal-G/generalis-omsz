@@ -1,0 +1,1485 @@
+\documentclass[a4paper, 11pt]{article}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english, magyar]{babel}
+
+\usepackage{pythonhighlight}
+\usepackage{graphicx}
+
+\begin{document}
+\begin{titlepage} % Suppresses displaying the page number on the title page and the subsequent page counts as page 1
+	
+	\raggedleft % Right align the title page
+	
+	\rule{1pt}{\textheight} % Vertical line
+	\hspace{0.05\textwidth} % Whitespace between the vertical line and title page text
+	\parbox[b]{0.75\textwidth}{ % Paragraph box for holding the title page text, adjust the width to move the title 										 page left or right on the page
+		
+		{\Huge\bfseries Generális \\[0.5\baselineskip] \Large fejlesztői dokumentuma}\\[2\baselineskip] % Title
+		{\large\textit{v3.54}}\\[4\baselineskip] % Subtitle or further description
+		{\large\textsc{Bánovics-Angyal Gábor}} % Author name, lower case for consistent small caps
+		
+		\vspace{0.5\textheight} % Whitespace between the title block and the publisher
+		\hspace{8cm}
+		\includegraphics[scale = 0.15]{./img/witcher_logo.png}
+	}
+\end{titlepage}
+\pagebreak
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Generális program működési elve}
+\hspace{\parindent} Beosztásgenerálás alapelve, hogy a hónap napjain sorban megyünk végig és a "megadott" lehetőségek mellett, minden napra egy embert sorsolunk. Ennek sorrendje, hogy először egy autónak a műszakjait kiosztjuk, majd azt követően lépünk a következő autó beosztására. Minden egyes sorsolás után ellenörzés és bizonyos módosítók beillesztése történik. Amennyiben valamelyik napra nem sikerül már valakit beosztani, mert pl. már csak olyasvalakit lehet beosztani, akit előtte nap is beírt a program, akkor az egész procedúrát elölről kezdi (a legelső autó beosztásáig viszamenőleg).
+
+\indent Minden emberhez hozzárendelünk egy számot minden autóra vonatkozóan, amik egy-egy szorzótényezők, hogy mekkora arányban legyenek beosztva egy-egy autóra. Legfőbb célja, hogy legyenek, akiket esetkocsira ne osszon be, legyenek, akiket csak oda \ldots stb.
+
+\indent Miután valakit beosztottunk egy adott napra, akkor a program annak az esélyét, hogy lelépést követően a következő napra is beossza 10-edére csökkenti (gyakorlatilag nem, de lecsökkenti az esélyét). Ugyanígy annak, hogy még az azt követő napra is be legyen osztva, csökkentett az esélye (lsd. később \emph{WEIGHT1} és \emph{WEIGHT2}). Továbbiakat nem módosítja. 
+
+\indent A kérések megadásának két módja van, melyet a program indításkor megkérdez, képes a kéréseket a mellékelt excel táblázatból beolvasni, ill. egyesével is be lehet írni a programba később részletezett módon.
+
+
+\subsection*{Kérések beolvasása .xlsx-ből}
+\hspace{\parindent} A kéréseket egy excel táblázatból olvassa be a program. A piros mezőket a program működésének mélyreható ismerete mellett ajánlott módosítani, a zöld mezőket minden egyes hónapnál frissíteni kell, a narancssárga mezőket szükség esetén lehet módosítani, melyekhez magyarázat tartozik, a kék mezőkhöz az egyes napokhoz tartozó kérések megadása tartozik. A táblázatnak a következők az elemei:
+
+\begin{figure}[h!]
+\centering
+\includegraphics[scale = 0.4]{./img/map_excel_1.png}
+\end{figure}
+
+\indent Legfontosabb mező a napok számának megadása. Ennek beírását követően az excel táb\-lá\-zat\-ban a napok sora addig íródik ki. A beosztásgeneráló program szinte minden függvénye, része ennek függvényében működik, számol.
+
+\indent Első szombati nap dátumának megadása azt eredményezi, hogy a program létrehoz egy szombatokat és vasárnapokat tartalmazó halmazokat. A generálás során igyekszik mindenkinek egy-egy hétvégi napot adni csak, amit úgy ér el, hogy amikor valakit beoszt az adott hétvégi napra, akkor a többi azonos hétvégi napot \emph{0.00001}-el súlyozva veszi figyelembe az elkövetkező sorsolások során. Valamint nappalos kocsit (ha kell egyáltalán) automatikusan nem osztja be hétvégékre.
+
+\indent Nappalos kocsi mező után 0 vagy 1 írandó, melyek jelentése, hogy kell-e nappalos kocsira is beosztás, elsődlegesen csak hétköznapokra, ami módosítható lsd. később.
+
+\indent A \emph{WEIGHT1} és \emph{WEIGHT2} azok a módosítók, melyeket a program akkor alkalmaz, amikor valakit beosztott egy adott napra, azt követő második és harmadik napot ezekkel a számokkal súlyozva veszi figyelmebe a sorsolás során.
+
+\indent A \emph{GEN\_MAX} az az érték, amennyiszer a program futása során generálás "próbálkozások" történnek, és ez idő alatt a sikeresen generált beosztások közül - egy értékelőfüggvény alapján - visszaadja a legjobbnak értékeltet (lsd. később \emph{nice} függvény).\\
+
+\indent Táblázat további részei:
+\begin{figure}[h!]
+\begin{center}
+\includegraphics[scale = 0.65]{./img/map_excel_2.png}
+\end{center}
+\end{figure}
+
+\indent Műszakok számát két külön mezőben kell megadni: a \emph{Műszakok száma} mezők a 24-es kocsik műszakjaira vonatkoznak, míg a \emph{Nappalos műszakok} csak a nappalos kocsi adott személynek kiosztható műszakok számát jelenti. Ezen keresztül lehet szabályozni egy embernek a munkaóráinak számát. Például ha valaki kap két hét szabadságot, akkor neki már nem kell annyi műszakot kiosztani, mint általában, így ebben a mezőben lehet megadni a kért műszakszűmot, hogy az óraszám kijöjjön. Amennyiben az érték 0 van, akkor az összes olyan ember között, akiknél 0 érték szerepel a maradék kiosztandó műszakszámot egyenletesen elosztja. Ha -1 értéket írunk, akkor az adott embernek nem lesz az ahhoz tartozó kocsikhoz műszak generálva, vagyis 0-ra állítja a kiosztandó műszakokat (nem az előbb említett 0 jelentésével).
+
+\indent Az \emph{ESET}, \emph{7-ES} és \emph{8-AS} mezőknél szereplő számok azok a súlyok, melyek azt szabályozzák, hogy az adott ember milyen arányban legyen beosztva a megfelelő kocsikra.
+
+\indent Ezeket követő számok a napoknak megfelelő dátumok. Hozzájuk tartozó kék mezőkbe a következők írhatóak: \vspace*{-0.3cm}
+\begin{itemize}
+\item[•] x: szabadnap kérelem lelépés nélkül, azaz előtte nap kaphat 24-es kocsira beosztást, de nappalosra igen \vspace*{-0.25cm}
+\item[•] y: szabadnap kérelem lelépéssel \vspace*{-0.25cm}
+\item[•] e: fix nap beírása esetre \vspace*{-0.25cm}
+\item[•] 7: fix nap beírása 7-esre \vspace*{-0.25cm}
+\item[•] 8: fix nap beírása 8-asra \vspace*{-0.25cm}
+\item[•] n: fix nap beírása nappalosra
+\end{itemize}
+A program miután beolvasta a kéréseket ezekből a mezőkből a fix napokat 6, 7, 8, 9 számokkal helyettesíti, a szabadnapokat 0-val és a fennmaradó helyekre 1-es ír, mely azt jelenti, hogy ezek a napok hozzáférhetőek a számára beosztásgenerálás során. Futás során ezek az 1-esek lesznek a \emph{WEIGHT1} és \emph{WEIGHT2}-vel szorozva, valamint a hétvégékhez tartozó \emph{0.00001}-el.
+
+\indent \emph{Nappalos kocsi napjainak egyéni beállítása} melletti mezőkbe a megfelelő naphoz 0-t vagy 1-et írva lehet elérni, hogy az adott napra is legyen vagy ne legyen beosztva nappalos kocsi (automatikusan beállított hétvégi napok mellett!). Tehát a hétvégi napok ugyanúgy maradnak, de egyesével ki lehet őket szedni. Például egyik hónapban valamelyik szombat munkanap, azonban egyik hétköznap ünnepnap, akkor elsőhöz 0-at írva, másodikhoz pedig 1-est elértük, hogy a konkrét ünnepnapon ne legyen nappalos, a szombati munkanapon viszont igen.
+
+\subsection*{Kérések megadása manuálisan}
+\hspace{\parindent} A kérések megadásának másik módja, hogy egyesével beírjuk a kért napokat. A program a futása során mindent részletesen kiír, külön megkérdezi, hogy lesz-e az adott hónapban nappalos kocsi. Amennyiben igen, akkor automatikusan úgy veszi, hogy hétvégére nem kell beosztani. Viszont ezt van lehetőség módosítani, vagyis hozzáadni olyan napot, amikor a hétvégék mellett még nem kell rá beosztást írni, valamint eredetileg kihúzott hétvégi napot lehet hozzáadni a beosztandó napok listájára pl.: ha hétköznapra esik ünnepnap vagy hétvégére munkanap.
+
+\indent Ezt követően lehet megadni a hónapra a fix nap kéréseket az alábbi módon: \vspace*{-0.3cm}
+\begin{itemize}
+	\item[•] xx megadási mód: vagyis simán a nap megadása azt eredményezi, hogy szabadnapot kér lelépés nélkül \vspace*{-0.25cm}
+	\item[•] 1xx megadási mód: szabadnap kérelem, lelépéssel is jó \vspace*{-0.25cm}
+	\item[•] 6xx megadási mód: fix nap kérés esetkocsira \vspace*{-0.25cm}
+	\item[•] 7xx megadási mód: fix nap kérés 7-es kocsira \vspace*{-0.25cm}
+	\item[•] 8xx megadási mód: fix nap kérés 8-as kocsira \vspace*{-0.25cm}
+	\item[•] 9xx megadási mód: fix nap kérés nappalos kocsira (amennyiben korábban azt jelöltük, hogy van nappalos kocsi)
+\end{itemize}
+Ahol xx helyére a hónap megfelelő napja írandó.\\
+
+\hspace{\parindent} Következő lépésben a program kiosztja a szolgálati napokat, melyeket ezt követően lehet módosítani, külön a 24-es és külön a nappalos kocsira vonatkozóan. Módosítást követően leellenőrzi, hogy összesen elég műszak lett-e megadva, amennyiben nem, akkor újrakezdteti a műszakszámok módosítását. Sikeres ellenőrzés után kirajzolja a kéréseket és megkezdi a generálást.
+
+
+
+\section{Alkalmazott függvények}
+
+
+\subsection{niceprint}
+\indent Részletes ismertetést mellőzve a kommentrésznek megfelelően olvasható kiíratását valósítja meg a használatos táblázatoknak. Ahol a paraméterek között \emph{A} felel meg a \emph{nevek} táblázatnak és \emph{D} a napok számát jelenti.\\
+
+\noindent Kódrészlet:
+\begin{python}
+def niceprint(A, D, SWITCH, IFNAPPALOS):
+    def niceprint(A, D, SWITCH, IFNAPPALOS):
+    # SWITCH 0: CSAK A DATUMHOZ TARTOZO ELEMEKET RAJZOLJA KI
+    #        1: MINDEN ELEMET KIIR PARAMETER SAVVAL EGYUTT
+    #        2: KERESEK KIIRATASAHOZ VAN: SZABADNAPOK X-SZEL JELOLVE
+    #        3: VEGEREDMENY KIIRATASA: URES HELYEK '_' FELTOLTVE
+    #        4: OMSZ-OS BEOSZTAS SZERU KIRAJZOLTATAS (MINDENT EGYBE)
+    # IFNAPPALOS 0: CSAK A 24-ES MUSZAKOKAT RAJZOLJA KI
+    #            1: CSAK A NAPPALOS MUSZAKOTAT RAJZOLJA KI
+    #            2: MINDKETTOT KIRAJZOLJA
+\end{python}
+\vspace{1cm}
+
+
+\subsection{draw}
+\hspace{\parindent} Ez a függvény valósítja meg egy naphoz a sorsolást. Ennek megfelelően bemenetre egy olyan hosszú tömböt vár, mint ahány nevünk van, valamint egy \emph{k} paramétert, ami azt jelenti, hogy aktuálisan melyik kocsihoz sorsolunk. Ugyanis, ha a függvény a kapott tömbben megtalálja a \emph{k} paramétert, akkor automatikusan a hozzá tartozó sorsámot (vagyis nevet) adja vissza. Ennek a szerepe az, hogy ha valaki fixen be van osztva egy kocsira, akkor is átmegy rajta a sorsolófüggvény, csak fixen őt adja vissza.
+
+\indent Sorsolás elve: a kapott tömbben különböző számok lehetnek. A függvény célja, az hogy bármely két számhoz tartozó valószínűségek aránya (őket adja vissza a sorsolás eredményeként) megegyezzen a két szám arányával.
+Példa: [1, 2, 3, 4] tömbből 1000-szer sorsolva kb. [100, 200, 300, 400] arányok adódnak.
+
+\indent A megvalósítás úgy történik, hogy a számokat egy hozzájuk mérhető szakasszal reprezentáljuk, ezeket egymás mellé írjuk. A kapott teljes szakaszból választunk egy számot és megnézzük, hogy melyik részbe esett. A teljes szakasz hossza a \emph{w}, amibe \emph{q}-val felszorozva adjuk össze a számokat (hogy egész számokat sorsoljunk, de ez nem lenne szükséges).Kommenteknek megfelelően történik fix visszatérés. Az \emph{x} változó a random, \emph{s} pedig amelyik azt vizsgálja, hogy melyik szakaszrészbe esik \emph{x}. Amennyiben minden a tömbben csak 0-ák vannak -1 lesz a visszatérés, ami a későbbiekben azt jelenti, hogy az adott napra senkit sem lehet beosztani, vagyis lehet elölről kezdeni a generálást.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def draw(tmp, k):
+    q = 10000
+    s = 0
+    w = 0
+    d = list(range(len(tmp)))
+    for i in range(len(d)):
+        d[i] = tmp[i]
+    for i in range(len(d)):
+        if d[i] == k:
+            return i
+        if d[i] == 6:  # HA MAR ESETRE BE VAN OSZTVA VALAKI
+            d[i] = 0
+        if d[i] == 7:  # HA MAR 7-ESRE BE VAN OSZTVA VALAKI
+            d[i] = 0
+        if d[i] == 8:  # HA MAR 8-ASRA BE VAN OSZTVA VALAKI
+            d[i] = 0
+        if d[i] == 9:  # HA MAR NAPPALOSRA BE VAN OSZTVA VALAKI
+            d[i] = 0
+    for i in range(len(d)):
+        w = int(w + d[i] * q)
+    if w == 0:
+        return -1
+    x = random.randint(1, w)
+    for i in range(len(d)):
+        s = s + d[i] * q
+        if x <= s:
+            return i
+\end{python}
+\vspace{1cm}
+
+
+\subsection{service\_tm}
+\hspace{\parindent} Ez a függvény osztja ki, hogy 24-es kocsikon kinek hány műszakja legyen, ha nincs megadva. Vagyis azok között akiknek a műszakszám mezőben 0 szerepel, nekik ez a függvény töti ki. Ehhez a kiosztandó műszakszámot elosztja annyival, ahány ember között ki kell osztani, ennek az alsó egészrészét beírja, és még annyi embernek sorsol +1 műszakot, ameddig nem lesz meg a kívánt mennyiség. A függvény nem fog +1 műszakot adni olyannak, akinek már adott.
+
+\indent Akinél -1 szerepel az azt jelenti, hogy neki nem kell műszkot adni. A függvény a legvégén azoknak a műszakszámát 0-ra állítja és a teljes sorukat ki is nullázza.
+
+\indent A \emph{d} változóba az összes kiosztandó műszakszám van, \emph{fix} összes fix műszak száma (csak az oszlop összege), \emph{counter} jelenti, hogy hány embernek van megadva, hogy hány műszakja legyen, vagyis az övéket nem szabad módosítani (-1-eseket is beleértve), csak a többiek között lehet kiosztani őket. Mivel módosítjuk az eredeti táblázatot, ezért hogy az eredeti kérésekkel később is össze lehessen hasonlítani, \emph{original} tömbbe elmentjük a műszakszámos oszlopot.
+
+\indent Lehet, hogy valakinek a műszakszámos oszlopa 0-ra lett állítva, de az átlagnál több fix műszak lett beírva, ezért van a \emph{\# FIXEN MEGADOTT MŰSZAKOK} rész. Majd következik egy ellenörzés, hogy a kért műszakszámok és a fixen megadott műszakok nem haladják-e meg az összes kiosztandó műszak számát. Ezt követően akinek lehet beírunk legalább \emph{average} műszakot. Az eddig beírt műszakokat (fixen megadottak és az \emph{average}-el beírtak) a \emph{shift} változóba összeadjuk. Ezt követően sorszámokat sorsolunk, melyek a nevekhez tartoznak és ha az illetőnek lehet adni még műszakot (\emph{if original == 0} és \emph{average} az eddigi műszakszáma), akkor +1-gyel növeljük. Addig sorsolunk, amíg az összes (vagyis \emph{d}) műszakszámot el nem érjük a \emph{shift} változóval.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def service_tm(nevek, day):  # SZOLGALATI IDO KIOSZTASA
+    # SZOLGALATI IDO KIOSZTASA 24-ES KOCSIKNAK
+    # VAN EGY ELLENORZO RESZ, EZERT VAN VISSZATERESI ERTEK
+    # VISSZATERESI ERTEK 0 == HIBA
+    #                    1 == JO
+    d = day * 3  # OSSZ MUSZAK 3 KOCSI
+    original = list(range(len(nevek)))
+    time = list(range(len(nevek[0]) - day, len(nevek[0])))
+    for j in range(len(nevek)):
+        original[j] = nevek[j][1]
+        nevek[j][1] = int(nevek[j][1])
+    fix = 0         # FIX MUSZAKOK OSSZEGE
+    counter = 0     # HANYAN KAPTAK FIX MUSZAKOT
+    for j in range(len(nevek)):  # FIX MUSZAKOK SZAMA
+        if nevek[j][1] > 0:
+            fix += nevek[j][1]
+            counter += 1
+        if nevek[j][1] == -1:
+            counter += 1
+    for j in range(len(nevek)):  # FIXEN MEGADOTT MUSZAKOK BEIRASA
+        if nevek[j][1] == 0:
+            for i in time:
+                if nevek[j][i] > 1:
+                    nevek[j][1] += 1
+
+    # ELLENORZES: FIXEN MEGADOTT MUSZAKSZAMOK ES EGYEBKENT MEGADOTT FIX MUSZAKOK
+    #             NEM HALADJAK-E MEG AZ OSSZES KIOSZTANDO MUSZAK SZAMAT
+    s = 0  # SZAMLALO
+    for j in range(len(nevek)):
+        if nevek[j][1] > 0:
+            s += nevek[j][1]
+    if s > d:
+        print('Tobb fix muszakszam es fixen megadott muszakok
+               vannak a 24-es kocsikhoz, mint ahany muszak
+               valojaban kiosztando.')
+        return 0
+
+    # MAR CSAK (d - fix) MUSZAKOT KELL KIOSZTANI
+    if counter != len(nevek):
+        average = int((d - fix) / (len(nevek) - counter))
+    else:
+        for j in range(len(nevek)):  # -1 -ES JELENTESE: AKIKNEK NEM KELL OSZTANI MUSZAKOT
+            if nevek[j][1] == -1:
+                nevek[j][1] = 0
+                for i in time:
+                    nevek[j][i] = 0
+        return 1
+    for j in range(len(nevek)):
+        if original[j] == 0:
+            if nevek[j][1] < average:
+                nevek[j][1] = average
+    shift = 0
+    for j in range(len(nevek)):     # EDDIG BEIRT MUSZAKOK OSSZESZAMOLASA
+        if nevek[j][1] > 0:         # -1 MIATT
+            shift += nevek[j][1]
+    while shift < d:
+        r = random.randint(0, len(nevek) - 1)
+        if original[r] == 0:
+            if nevek[r][1] == average:
+                nevek[r][1] = nevek[r][1] + 1
+                shift += 1
+    for j in range(len(nevek)):     # -1 -ES JELENTESE: AKIKNEK NEM KELL OSZTANI MUSZAKOT
+        if nevek[j][1] == -1:
+            nevek[j][1] = 0
+            for i in time:
+                nevek[j][i] = 0
+    return 1
+\end{python}
+\vspace{0.6cm}
+Megjegyzés:\\
+\indent Ennek mintájára működik a \emph{service\_tm\_nappalos} függvény, amely csak a nappalos kocsinak a műszakszámait osztja ki (amennyiben kell).
+\vspace{1cm}
+
+
+\subsection{check}
+\hspace{\parindent} A következő függvény átnézi a kész beosztást és ha hiányosságot talál vagy egy napra több emer is be van osztva ugyanarra a kocsira, akkor azt kiírja. Nappalos kocsit is leellenőrzi, ha az \emph{IFNAPPALOS} változót 1-essel hívjuk meg. A \emph{not\_nappalos} egy halmaz, amely azokat a napokat tartalmazza, amelyeken nem kell lennie nappalos kocsinak, vagyis az ellenörzésből ezeket a napokat kihagyja, ha nappalos kocsiról van szó.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def check(nevek, d, not_nappalos, IFNAPPALOS):  # LEELLENORZI A BEOSZTAST
+    time = list(range(len(nevek[0]) - d, len(nevek[0])))
+    p = len(nevek[0]) - d - 1
+    v = 1
+    for k in range(6, 10):
+        for i in time:
+            s = 0
+            for j in range(len(nevek)):
+                if nevek[j][i] == k:
+                    s = s + 1
+            if s == 0:
+                v = 0
+                if k == 6:
+                    print(i - p, 'napra nincs beosztva
+                    					senki esetre!')
+                if k == 7:
+                    print(i - p, 'napra nincs beosztva
+                    					senki nappalos 7-re!')
+                if k == 8:
+                    print(i - p, 'napra nincs beosztva
+                    					senki nappalos 8-ra!')
+                if IFNAPPALOS == 1:
+                    if i in not_nappalos:
+                        v = 1
+                    else:
+                        if k == 9:
+                            print(i - p, 'napra nincs beosztva
+                            				senki nappalosra!')
+                else:
+                    if k == 9:
+                        v = 1
+            if s > 1:
+                v = 0
+                if k == 6:
+                    print(i - p, 'napra sokan vannak eseten!')
+                if k == 7:
+                    print(i - p, 'napra sokan vannak nappalos
+                    					7-en!')
+                if k == 8:
+                    print(i - p, 'napra sokan vannak nappalos
+                    					8-on!')
+                if IFNAPPALOS == 1:
+                    if k == 9:
+                        print(i - p, 'napra sokan vannak
+                        					nappalosra!')
+            if IFNAPPALOS == 1:
+                if k == 9:
+                    if i in not_nappalos:
+                        if s >= 1:
+                            v = 0
+                            print(i - p, 'napra valaki be van
+                            					osztva nappalosra!')
+    if v == 1:
+        print('CHECK OK!')
+\end{python}
+\vspace{0.6cm}
+Megjegyzés:\\
+\indent A \emph{check\_prog} és \emph{check\_nappalos\_prog} függvények ugyanezt valósítják meg, csak nem írnak a kimenetre, pusztán csak 0 a visszatérési értékük, ha hibát találnak. Erre azért van szükség, mert azok olyankor is meg vannak hívva, amikor még készítés alatt van a beosztás, és  akkor nem lenne jó, ha folyamatosan írna a kimenetre a program, amiknek a szempontunkból nincs relevanciája.
+\vspace{1cm}
+
+
+
+\subsection{fix\_wish}
+\hspace{\parindent} Ez a függvény rögzíti a beírt kéréseket csak a 24-es kocsikhoz. A fixen megadott műszakokhoz beírja a megfelelő számot, majd előtte és utána 1 ill. 2 "távolságra" beírja a \emph{WEIGHT} paramétereket, úgy hogy a \emph{WEIGHT1}-et nem írja felül a \emph{WEIGHT2}. Valamint a sza\-bad\-nap\-ké\-rel\-me\-ket 0-val tölti fel.
+
+\indent Gyakorlatban a program a \emph{nevek} táblázatot ketté szedi és külön kezeli a 24-es és nappalos kocsinak. Így a kérések rögzítésénél a fixen megadott nappalos kocsik a 24-es kocsik beosztásánál szabadnapként jelenik csak meg (és az előtte lévő nap is, mert nem lehet lelépés sem aznap). És viszont, de azt egy másik függvény végzi. Viszont a \emph{WEIGHT} paramétereket a kvázi üres helyekhez tartozóan is beállítjuk.
+
+\indent A könnyebb bővíthetőség és rövidítés érdekében előre el vannak készítve halmazok:
+\vspace*{-0.3cm}
+\begin{itemize}
+\item[•] fix\_all\_set = \{0, 6, 7, 8, 9, 'x', 'y', 'e', 'n'\}: összes lehetséges bemenet \vspace*{-0.25cm}
+\item[•] fix\_nappalos\_set = \{9, 'n'\}: nappalos kocsi jelölése \vspace*{-0.25cm}
+\item[•] fix\_car\_set = \{6, 7, 8, 'e'\}: 24-es kocsik jelölései \vspace*{-0.25cm}
+\item[•] fix\_free\_set = \{0, 'x', 'y'\}: szabadnapok jelölései \vspace*{-0.25cm}
+\end{itemize}
+\vspace{0.6cm}
+\noindent Függvény teljes kódja:
+\begin{python}
+def fix_wish(nevek, j, i, d, WEIGHT1, WEIGHT2):
+    time = list(range(len(nevek[0]) - d, len(nevek[0])))
+    fix_all_set = {0, 6, 7, 8, 9, 'x', 'y', 'e', 'n'}
+    fix_nappalos_set = {9, 'n'}
+    fix_car_set = {6, 7, 8, 'e'}
+    fix_free_set = {0, 'x', 'y'}
+    for k in range(len(nevek)):
+        for l in range(1, time[0]):
+            nevek[k][l] = float(nevek[k][l])
+    if nevek[j][i] == 'x':
+        nevek[j][i] = 0
+        if i != time[0]:
+            nevek[j][i - 1] = 0
+    elif nevek[j][i] == 'y':
+        nevek[j][i] = 0
+    elif nevek[j][i] in fix_nappalos_set:     # NAPPALOS -> CSAK SIMAN KIHUZZUK
+        nevek[j][i] = 0
+        if i != time[0]:
+            nevek[j][i - 1] = 0
+        elif i - 2 >= time[0]:
+            if nevek[j][i - 2] in fix_all_set:
+                pass
+            else:
+                nevek[j][i - 2] = WEIGHT1
+        elif i - 3 >= time[0]:
+            if nevek[j][i - 3] in fix_all_set:
+                pass
+            else:
+                if nevek[j][i - 3] != WEIGHT1:
+                    nevek[j][i - 3] = WEIGHT2
+        elif i + 1 <= time[d - 1]:
+            if nevek[j][i + 1] in fix_all_set:
+                pass
+            else:
+                nevek[j][i + 1] = WEIGHT1
+        elif i + 2 <= time[d - 1]:
+            if nevek[j][i + 2] in fix_all_set:
+                pass
+            else:
+                if nevek[j][i + 2] != WEIGHT1:
+                    nevek[j][i + 2] = WEIGHT2
+    elif nevek[j][i] in fix_car_set:
+        if nevek[j][i] == 'e':
+            nevek[j][i] = 6
+        if i - 1 >= time[0]:
+            nevek[j][i - 1] = 0
+        if i - 2 >= time[0]:
+            if nevek[j][i - 2] in fix_all_set:
+                pass
+            else:
+                nevek[j][i - 2] = WEIGHT1
+        if i - 3 >= time[0]:
+            if nevek[j][i - 3] in fix_all_set:
+                pass
+            else:
+                if nevek[j][i - 3] != WEIGHT1:
+                    nevek[j][i - 3] = WEIGHT2
+        if i + 1 <= time[d - 1]:
+            nevek[j][i + 1] = 0
+        if i + 2 <= time[d - 1]:
+            if nevek[j][i + 2] in fix_all_set:
+                pass
+            else:
+                nevek[j][i + 2] = WEIGHT1
+        if i + 3 <= time[d - 1]:
+            if nevek[j][i + 3] in fix_all_set:
+                pass
+            else:
+                if nevek[j][i + 3] != WEIGHT1:
+                    nevek[j][i + 3] = WEIGHT2
+\end{python}
+\vspace{0.6cm}
+\noindent Megjegyzés:\\
+\indent Ennek mintájára működik a \emph{fix\_wish\_nappalos} függvény is, csak ott a nappalos kocsiknak megadott fix napok vannak szabadnapként feltüntetve.
+\vspace{1cm}
+
+
+\subsection{basic\_possibility\_check}
+\hspace*{\parindent} Ez a függvény egy alap ellenőrzést végez. Ugyanaz az ellenőrzés fut végig a nappalos kocsihoz tartozó táblázaton, mint a 24-es kocsikéhoz tartozón, ezért kell megadni az \emph{IFNAPPALOS} kapcsolót. Amennyiben a \emph{FLAG} változó 0 lesz az azt jelenti, hogy talált hibát a program, azonban ekkor is minden ellenörzést végig kell néznie, hogy minden hibát megtaláljon. Ekkor 0 lesz a visszatérési értéke. Ha nem talál hibát, akkor 1.\\
+\indent A függvény a kommenteknek megfelelő ellenőrzéseket végzi.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def basic_possibility_check(nevek, d, not_nappalos, IFNAPPALOS):
+    time = list(range(len(nevek[0]) - d, len(nevek[0])))
+    FLAG = 1  # NEM ADOTT-E HIBAT AZ ELLENORZES VALAHOL
+
+    # 1. ELLENORZES: NEM LETT-E EGY NAPRA TOBB FIX NAP BEIRVA UGYANARRA A KOCSIRA
+    #                ES NINCS-E OLYAN NAP, AHOVA NEM LEHET BEOSZTANI SENKIT
+    for i in time:
+        if IFNAPPALOS == 1:
+            if i in not_nappalos:
+                continue
+        zero = 0
+        six = 0
+        seven = 0
+        eight = 0
+        nine = 0
+        for j in range(len(nevek)):  # MINDEN NAPON VEGIGPASZTAZZA A KERESEKET
+            if nevek[j][i] == 0:
+                zero += 1
+            elif nevek[j][i] == 6:
+                six += 1
+            elif nevek[j][i] == 7:
+                seven += 1
+            elif nevek[j][i] == 8:
+                eight += 1
+            elif nevek[j][i] == 9:
+                nine += 1
+        if zero == len(nevek):
+            if IFNAPPALOS == 1:
+                print(i - (time[0] - 1), 'napra nem lehet beosztani senkit nappalosra.')
+            else:
+                print(i - (time[0] - 1), 'napra nem lehet beosztani senkit 24-es kocsira.')
+            FLAG = 0
+        if six > 1:
+            print(i - (time[0] - 1), 'napra ketten is be lettek irva esetre.')
+            FLAG = 0
+        if seven > 1:
+            print(i - (time[0] - 1), 'napra ketten is be lettek irva 7-esre.')
+            FLAG = 0
+        if eight > 1:
+            print(i - (time[0] - 1), 'napra ketten is be lettek irva 8-asra.')
+            FLAG = 0
+        if nine > 1:
+            print(i - (time[0] - 1), 'napra ketten is be lettek irva nappalosra.')
+            FLAG = 0
+
+    # 2. ELLENORZES: NEM LETT-E TOBB FIX NAP MEGADVA, MINT AHANY MUSZAK KIOSZTHATO AZ ADOTT EMBERNEK
+    # MINDEN EMBERT VEGIGPASZTAZUNK, MEGNEZZUK, HOGY BEOSZTHATO-E ANNYI NAPRA, AMENNYIT KAPNA
+    for j in range(len(nevek)):
+        s_nappalos = 0           # FIX MUSZAKOKAT SZAMLALJA
+        s_24 = 0
+        for i in time:
+            if nevek[j][i] > 1 and nevek[j][i] < 9:
+                s_24 += 1
+            if nevek[j][i] == 9:
+                s_nappalos += 1
+        # NAPPALOSNAK ES 24-ES KOCSIKNAK MASHOL VAN A MUSZAKSZAMA
+        if IFNAPPALOS == 1:
+            if nevek[j][2] > 0:
+                if s_nappalos > nevek[j][2]:
+                    FLAG = 0
+                    print(nevek[j][0], 'nappalos kocsira tobb nap lett megadva, mint ahany muszakra beoszthato.')
+        if nevek[j][1] > 0:
+            if s_24 > nevek[j][1]:
+                FLAG = 0
+                print(nevek[j][0], '24-es kocsira tobb nap lett megadva, mint ahany muszakra beoszthato.')
+
+    # 3. ELLENORZES: ELMELETBEN VAN-E ANNYI MUNKANAP, HOGY BE LEHESSEN OSZTANI (CSAK 24)
+    if IFNAPPALOS != 1:
+        s = 0  # MAXIMALISAN BEOSZTHATO NAPOKAT SZAMLALJA
+        toggle = 0  # KAPCSOLO NAPOK ATUGRASARA FOR CIKLUSBAN
+        for j in range(len(nevek)):
+            s = 0
+            for i in time:
+                if toggle == 1:
+                    toggle = 0
+                else:
+                    if nevek[j][i] != 0:
+                        s += 1
+                        toggle = 1  # AT KELL LEPNI A KOVETKEZO NAPOT
+                if s == nevek[j][1]:  # HA ELERTUK A MEGADOTT NAPOKAT, AKKOR TOVABBLEPHETUNK
+                    break
+                if i == time[-1]:
+                    FLAG = 0
+                    print(nevek[j][0], 'a megadott feltetelekkel nem lehet beosztani.')
+                    
+                    
+                                    
+    if FLAG == 0:
+        return 0
+    else:
+        return 1
+\end{python}
+\vspace{1cm}
+
+
+\subsection{compare}
+\hspace{\parindent} Összehasonlítja a generált beosztást a kérések táblázattal (\emph{wish}), amibe kiindulási állapotot elmentettük. Ha az eredeti táblázatban szabadnap vagy fix nap van, akkor a generáltban is annak kell lennie. Ennek az állapotát jelzi az \emph{OK} változó, ha 0, akkor valahol hiba van, és azt ki is fogja nekünk írni.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def compare(nevek, wish, d):
+    time = list(range(len(wish[0]) - d, len(wish[0])))
+    p = len(wish[0]) - d - 1
+    OK = 1  # JO-E AZ OSSZEHASONLITAS
+    for j in range(len(wish)):
+        for i in time:
+            if wish[j][i] == 0:
+                if nevek[j][i] != wish[j][i]:
+                    print('Hiba: ', wish[j][0], 'nem kapta meg
+                    a szabadnapot', i - p, 'napon.')
+                    OK = 0
+            if wish[j][i] == 6:
+                if nevek[j][i] != wish[j][i]:
+                    print('Hiba: ', wish[j][0], 'nem lett
+                    beosztva esetre', i - p, 'napon.')
+                    OK = 0
+            if wish[j][i] == 7:
+                if nevek[j][i] != wish[j][i]:
+                    print('Hiba: ', wish[j][0], 'nem lett
+                    beosztva 7-esre', i - p, 'napon.')
+                    OK = 0
+            if wish[j][i] == 8:
+                if nevek[j][i] != wish[j][i]:
+                    print('Hiba: ', wish[j][0], 'nem lett
+                    beosztva 8-asra', i - p, 'napon.')
+                    OK = 0
+            if wish[j][i] == 9:
+                if nevek[j][i] != wish[j][i]:
+                    print('Hiba: ', wish[j][0], 'nem lett
+                    beosztva nappalosra', i - p, 'napon.')
+                    OK = 0
+    if OK == 1:
+        print('Kerelmek rendben.')
+\end{python}
+
+
+
+\subsection{niceness}
+\hspace{\parindent} Célja egy kész beosztás értékelése. Magasabb pontszám jár, ha két egymás követő beosztott nap között több idő telik el. Továbbá, ha egy időszakra (6 nap) kevesebb beosztott nap jut.\\
+
+\noindent Függvény teljes kódja:
+\begin{python}
+def niceness(nevek, d):
+    nice = 0
+    time = list(range(len(nevek[0]) - d, len(nevek[0])))
+    i1 = 0
+    i2 = 0
+    i3 = 0
+    diff1 = 0
+    diff2 = 0
+    for j in range(len(nevek)):
+        for i in time:
+            if nevek[j][i] > 1:
+                i3 = i2
+                i2 = i1
+                i1 = i
+                if i2 > 0:
+                    diff1 = i1 - i2
+                    if diff1 == 2:
+                        nice -= 15
+                    elif diff1 == 3:
+                        nice += 25
+                    elif diff1 == 4:
+                        nice += 40
+                    elif diff1 == 5:
+                        nice += 55
+                    elif diff1 == 6:
+                        nice += 60
+                    else:
+                        nice += 65
+                if i3 > 0:
+                    diff2 = i1 - i3
+                    if diff2 == 4:
+                        nice -= 40
+                    elif diff2 == 5:
+                        nice -= 20
+                    elif diff2 == 6:
+                        nice -= 5
+                    elif diff2 == 7:
+                        nice += 15
+                    elif diff2 == 8:
+                        nice += 20
+                    elif diff2 == 9:
+                        nice += 30
+                    elif diff2 == 10:
+                        nice += 45
+                    elif diff2 == 11:
+                        nice += 50
+                    else:
+                        nice += 55
+    c = 0
+    for j in range(len(nevek)):
+        for i in time:
+            if i >= time[6]:
+                c = count(nevek,j,i-6,i)
+                if c == 4:
+                    nice -= 40
+                elif c == 3:
+                    nice -= 15
+                elif c == 2:
+                    nice += 25
+                elif c == 1:
+                    nice += 20
+                elif c == 0:
+                    nice -= 80
+    return nice
+\end{python}
+\vspace{0.6cm}
+\noindent Megjegyzés:\\
+\indent Ennek segédfüggvénye a \emph{count}, ami visszaadja, hogy egy időtartományban hány beosztott nap van.
+\vspace{1.5cm}
+
+
+
+\section{main}
+\hspace{\parindent} A program fő része, amely minden egyebet kezel , elvégez. A program lelke: a beosztásgenerálás is ebben helyezkedik el. Külön függvényként való megírásának az a célja, hogy ha valahol hiba lép fel és nem lehet tovább futtatni a programot (pl. beolvasás vagy ellenőrző függvény hibát ad), akkor egy \emph{return} paranccsal könnyen meg lehet szakítani a futását.
+
+
+
+\subsection{Kérések beolvasása}
+\hspace{\parindent} A kérések megadásának két módja is van. Legkézenfekvőbb kitölteni a programhoz tartozó excel táblázatot. A program abból fogja beolvasni a kéréseket. Másik lehetőség, hogy egyesével írjuk be a kért napokat (a program írása során lemaradt a fejlesztésben, ezért az nem rendelkezik minden funkcióval). De utóbbit automatikusan átugorja.
+
+
+
+\subsubsection{Kérések megadása egyesével}
+\hspace{\parindent} Ez esetben a programba előre be van írva a \emph{nevek} táblázat, \emph{WEIGHT} és \emph{GEN\_MAX} paraméterek, azok módosítására nincs lehetőség. A program kéri a hónap napjainak a számát, első szombat dátumát, kell-e nappalos kocsi, majd a kért napokat lehet megadni az első fejezetben részletezett módon. Ebben az esetben nincs szükség \emph{fix\_wish} függvényre, mert az azonnal íródik, amikor a kérést beírja a felhasználó.\\
+
+\noindent Kódrészlet:
+\begin{python}
+for i in range(len(nevek)):
+    while s != 'q':
+        print(nevek[i][0], end=' ')
+        s = input('keres: ')
+        try:
+            s = int(s)
+            OK = 0  # JO INPUTOT ADTAK-E MEG?
+            k = s // 100  # KOCSIK SZAMA
+            if k == 0:  # SIMA NAPMEGADAS = KERES LELEPES NELKUL
+                OK = 1
+            elif k == 1:  # KERES LELEPESSEL
+                OK = 1
+            elif k == 6:  # FIX ESET
+                OK = 1
+            elif k == 7:  # FIX 7-ES
+                OK = 1
+            elif k == 8:  # FIX 8-AS
+                OK = 1
+            elif k == 9:  # FIX NAPPALOS
+                # BEADOTT SZAM ELLENORZESEI
+                if IFNAPPALOS == 1:
+                    OK = 1
+                else:
+                    print('Nem jo az elotag, nincs nappalos kocsi kerve.')
+                    continue
+            else:
+                print('Nem jo az elotag.')
+                continue
+            s = s % 100  # KERES NAPJA
+            if s <= d and s > 0:
+                pass
+            else:
+                print('Nincs olyan nap!')
+                continue
+
+            # BEADOTT SZAM ROGZITESE
+            # AZ ATLATHATOSAG KEDVEERT NINCS FELTETELVIZSGALAT,
+            	# MINDENKEPPEN IRJUK A NAPPALOS KOCSI TABLAZATAT
+            if OK == 1:
+                if k == 0:
+                    nevek[i][s + p] = 0
+                    nevek_nappalos[i][s + p] = 0
+                    if s + p - 1 >= time[0]:
+                        nevek[i][s + p - 1] = 0
+                if k == 1:
+                    nevek[i][s + p] = 0
+                    nevek_nappalos[i][s + p] = 0
+                # 24-ES KOCSIK FIX MUSZAKJAI
+                if k > 1 and k != 9:
+                    # KRITERIUMOK: NEM LEHET 0, 6, 7, 8, 9
+                    	# AMIT MODOSITANI AKARUNK
+                    nevek[i][s + p] = k
+                    nevek_nappalos[i][s + p] = 0
+                    if s + p - 1 >= time[0]:
+                        nevek[i][s + p - 1] = 0
+                        if nevek_nappalos[i][s + p - 1] in all_set:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p - 1] = WEIGHT1
+                    if s + p - 2 >= time[0]:
+                        if nevek[i][s + p - 2] in all_set:
+                            pass
+                        else:
+                            nevek[i][s + p - 2] = WEIGHT1
+                        if nevek_nappalos[i][s + p - 2] in all_set:
+                            pass
+                        elif nevek_nappalos[i][s + p - 2] == WEIGHT1:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p - 2] = WEIGHT2
+                    if s + p - 3 >= time[0]:
+                        if nevek[i][s + p - 3] in all_set:
+                            pass
+                        elif nevek[i][s + p - 3] == WEIGHT1:
+                            pass
+                        else:
+                            nevek[i][s + p - 3] = WEIGHT2
+                    if s + p + 1 <= time[d - 1]:
+                        nevek[i][s + p + 1] = 0
+                        nevek_nappalos[i][s + p + 1] = 0
+                    if s + p + 2 <= time[d - 1]:
+                        if nevek[i][s + p + 2] in all_set:
+                            pass
+                        else:
+                            nevek[i][s + p + 2] = WEIGHT1
+                        if nevek_nappalos[i][s + p + 2] in all_set:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p + 2] = WEIGHT1
+                    if s + p + 3 <= time[d - 1]:
+                        if nevek[i][s + p + 3] in all_set:
+                            pass
+                        elif nevek[i][s + p + 3] == WEIGHT1:
+                            pass
+                        else:
+                            nevek[i][s + p + 3] = WEIGHT2
+                        if nevek_nappalos[i][s + p + 3] in all_set:
+                            pass
+                        elif nevek_nappalos[i][s + p + 3] == WEIGHT1:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p + 3] = WEIGHT2
+                # NAPPALOS KOCSI FIX MUSZAKJAI
+                if k == 9:
+                    # KRITERIUMOK: NEM LEHET 0, 6, 7, 8, 9
+                    	# AMIT MODOSITANI AKARUNK
+                    nevek_nappalos[i][s + p] = k
+                    nevek[i][s + p] = 0
+                    if s + p - 1 >= time[0]:
+                        if nevek_nappalos[i][s + p - 1] in all_set:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p - 1] = WEIGHT1
+                        nevek[i][s + p - 1] = 0
+                    if s + p - 2 >= time[0]:
+                        if nevek[i][s + p - 2] in all_set:
+                            pass
+                        else:
+                            nevek[i][s + p - 2] = WEIGHT1
+                        if nevek_nappalos[i][s + p - 2] in all_set:
+                            pass
+                        elif nevek_nappalos[i][s + p - 2] == WEIGHT1:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p - 2] = WEIGHT2
+                    if s + p - 3 >= time[0]:
+                        if nevek[i][s + p - 3] in all_set:
+                            pass
+                        elif nevek[i][s + p - 3] == WEIGHT1:
+                            pass
+                        else:
+                            nevek[i][s + p - 3] = WEIGHT2
+                    if s + p + 1 <= time[d - 1]:
+                        if nevek[i][s + p + 1] in all_set:
+                            pass
+                        else:
+                            nevek[i][s + p + 1] = WEIGHT1
+                        if nevek_nappalos[i][s + p + 1] in all_set:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p + 1] = WEIGHT1
+                    if s + p + 2 <= time[d - 1]:
+                        if nevek[i][s + p + 2] in all_set:
+                            pass
+                        elif nevek[i][s + p + 2] == WEIGHT1:
+                            pass
+                        else:
+                            nevek[i][s + p + 2] = WEIGHT2
+                        if nevek_nappalos[i][s + p + 2] in all_set:
+                            pass
+                        elif nevek_nappalos[i][s + p + 2] == WEIGHT1:
+                            pass
+                        else:
+                            nevek_nappalos[i][s + p + 2] = WEIGHT2
+        except ValueError:
+            if s != 'q':
+                print('Egesz szamot kerek a megadott felteteleknek megfeleloen
+                			 vagy "q"-t a tovabblepeshez!')
+    s = ''
+\end{python}
+\vspace{1cm}
+\hspace{\parindent} Ezután lehet módosítani a kiosztott szolgálati napokat, akár 0-t is lehet írni, ami azt jelenti, hogy az adott embernek ne legyen beosztás írva az adott kocsikra (24-es kocsik vagy nappalos kocsi).\\
+
+\noindent Kódrészlet:
+\begin{python}
+### ### ### SZOLGALATI NAPOK MODOSITASA
+# 24-ES KOCSIKRA
+s = ''
+k = ''
+service = 0
+if IFNAPPALOS == 1:
+    print('\nSzeretne valtoztatni a kiosztando szolgalati napok szamat a 24-es
+    				kocsikra vonatkozoan (osszes kiosztando nap,
+    				fixen megadottakkal egyutt, 0 is irhato)?')
+else:
+    print('\nSzeretne valtoztatni a kiosztando szolgalati napok szamat
+    				(osszes kiosztando nap, fixen megadottakkal egyutt, 0 is irhato)?')
+for j in range(len(nevek)):
+    print('{:<13}{:>1}'.format(nevek[j][0], ':'), end=' ')
+    print(nevek[j][1])
+for j in range(len(nevek)):
+    service = service + nevek[j][1]
+print('Osszes:', service)
+
+s = str(input('i/n: '))
+a = 0
+if s == 'i':
+    a = 1
+if s == 'n':
+    a = 1
+while a != 1:
+    s = str(input('i/n: '))
+    if s == 'i':
+        a = 1
+    if s == 'n':
+        a = 1
+
+if service != d * 3:
+    service = 0
+    s = 'i'
+    print('\n\nValami nem jo a szolgalati napok szamaval.')
+    for j in range(len(nevek)):
+        print('{:<13}{:>1}'.format(nevek[j][0], ':'), end=' ')
+        print(nevek[j][1])
+while s == 'i':
+    print('Sorban modositsa a szolgalati napok szamat ugy, hogy az osszeguk
+    				kiadja a honap napjainak szamanak haromszorosat.\n\
+					A "q" beadasaval lephet tovabb.')
+    for j in range(len(nevek)):
+        while k != 'q':
+            print('{:<13}{:>1}'.format(nevek[j][0], ':'), end=' ')
+            print(nevek[j][1], end='\t')
+            k = input('Valtoztatas: ')
+            try:
+                k = int(k)
+                nevek[j][1] = k
+                k = 'q'
+            except ValueError:
+                if k != 'q':
+                    print('Egesz szamot kerek vagy "q"-t tovabblepeshez!')
+        k = ''
+    service = 0
+    for j in range(len(nevek)):
+        service = service + nevek[j][1]
+    if service != d * 3:
+        print('\nValami nem jo a szolgalati napok szamaval.')
+        if d * 3 > service:
+            print('Osszes muszak:', service,
+            			'\t\tHianyzik:', d * 3 - service, 'muszak.')
+        else:
+            print('Osszes muszak:', service,
+            			'\t\tTobb van:', service - d * 3, 'muszakkal.')
+        for j in range(len(nevek)):
+            print('{:<13}{:>1}'.format(nevek[j][0], ':'), end=' ')
+            print(nevek[j][1])
+        print('')
+    else:
+        s = 'n'
+\end{python}
+\vspace{0.6cm}
+Megjegyzés:\\
+\indent Ugyanígy a nappalos kocsi műszakjait is módosíthatjuk.\\
+
+\vspace{1cm}
+\noindent Majd akinek nem kértek műszakot, azoknak kinullázza a napjait.\\
+
+\noindent Kódrészlet:
+\begin{python}
+# AKIKNEK NEM KERTEK SZOLGALATI NAPOT, AZOKNAK A NAPJAINAK A KINULLAZASA
+for j in range(len(nevek)):
+    if nevek[j][1] == 0:
+        for i in time:
+            nevek[j][i] = 0
+    if IFNAPPALOS == 1:
+        if nevek_nappalos[j][2] == 0:
+            for i in time:
+                nevek_nappalos[j][i] = 0
+\end{python}
+
+
+\subsubsection{Kérések beolvasása excel táblázatból}
+\hspace{\parindent} Ebben az esetben a program a \emph{keresek\_map.xlsx} excel fileból olvassa ki a szükséges adatokat, amelynek a struktúrája az első részben ismertetett. Továbbá lehetőség van a gépészekhez tartozó \emph{keresek\_gkv.xlsx} beolvasására is. Ezt követően a kommenteknek megfelelően történnek az egyes részeknek a működése.\\
+
+\noindent Kódrészlet:
+\begin{python}
+# ELSO SHEET
+worksheet = workbook.worksheets[0]
+# 2D-S LISTAVA KONVERTALAS
+row_list = []
+for r in worksheet.rows:
+	column = [cell.value for cell in r]
+    row_list.append(column)
+
+# ESZENCIALIS ADATOK KIOLVASASA
+d = int(row_list[0][1])
+IFNAPPALOS = int(row_list[2][1])
+WEIGHT1 = float(row_list[3][1])
+WEIGHT2 = float(row_list[4][1])
+GEN_MAX = int(row_list[5][1])
+nevek = list(range(len(row_list) - 8))
+for i in range(len(nevek)):
+	nevek[i] = list(range(d + 6))
+for i in range(len(nevek)):
+	for j in range(len(nevek[i])):
+    		nevek[i][j] = row_list[i + 7][j]
+# PARAMETEREK SZAMA (NEVEK ES BEOSZTASOK KOZOTTI OSZLOPOK SZAMA)
+p = len(nevek[0]) - 1 - d
+time = list(range(len(nevek[0]) - d, len(nevek[0])))
+# EXCEL TABLAZAT UTOLSO SORA: KELL-E VALAMELYIK NAPRA NAPPALOS VAGY EPPEN PLUSZ NAPON KIVENNI
+time_celeb = list(range(len(nevek[0]) - d, len(nevek[0])))
+for i in range(len(time_celeb)):
+	time_celeb[i] = row_list[-1][i + 6]
+# HETVEGEK DATUMAINAK GENERALASA KEZD.
+w = row_list[1][1]
+sat = []
+sun = []
+if w == 7:
+	sun.append(1)
+while w <= d:
+	sat.append(w)
+    if w != d:
+    		sun.append(w + 1)
+	w += 7
+# HETVEGEK EREDETI DATUMAHOZ HALMAZOK LETREHOZASA
+sat_orig = set(sat)
+sun_orig = set(sun)
+# TIME (DATUMOK) LISTABAN INDEXELESHEZ LISTA LETREHOZASA
+for i in range(len(sat)):
+	sat[i] += (time[0]-1)
+for i in range(len(sun)):
+	sun[i] += (time[0]-1)
+# TIME (DATUMOK) HALMAZ LETREHOZASA A HETVEGEKNEK
+sat_set = set(sat)
+sun_set = set(sun)
+
+# TIME (DATUMOK)-HOZ HALMAZ LETREHOZASA AMIKORRA NEM KELL NAPPALOS KOCSI
+not_nappalos = set()
+not_nappalos = not_nappalos | sat_set
+not_nappalos = not_nappalos | sun_set
+for i in range(len(time_celeb)):
+	if time_celeb[i] == 0:
+    		not_nappalos.add(i + 6)
+    	elif time_celeb[i] == 1:
+    		not_nappalos -= {i + 6}
+
+# KOCSIKAT ES EGYEB JELOLESEKET TARTALMAZO HALMAZOK
+all_set = {0, 6, 7, 8, 9, 'x', 'y', 'e', 'n'}
+
+# TABLAZAT KITOLTESE
+for j in range(len(nevek)):
+	for i in time:
+    		if nevek[j][i] not in all_set:
+        		nevek[j][i] = 1
+\end{python}
+\vspace{1cm}
+
+
+\subsection{További lépések a generálásig}
+\hspace{\parindent} A kérések beolvasását követően a következő lépések zajlanak a korábban részletezett függvényeknek megfelelően:
+\vspace*{-0.3cm}
+\begin{enumerate}
+\item \emph{nevek} külön kezelése csak a 24-es kocsikhoz tartozóan (marad \emph{nevek}) és nappalos kocsihoz tartozóan (\emph{nevek\_nappalos}) \vspace*{-0.25cm}
+\item Kérések rögzítése: \emph{fix\_wish} \vspace*{-0.25cm}
+\item Hétvégék beállítása 0,00001-re, ha lett hétvégi nap kérve \vspace*{-0.25cm}
+\item Szolgálati napok kiosztása: \emph{service\_tm}\\ \vspace*{-0.4cm}
+
+\indent \emph{Itt találkozik a kérések megadásának két módja:} \vspace*{-0.25cm}
+\item Az eddig elkészített táblázatok kirajzoltatása a felhasználónak \vspace*{-0.25cm}
+\item Alap ellenőrzés: \emph{basic\_possibility\_check} \vspace*{-0.25cm}
+\item Szolgálati napok számából levonja a beírt fix napok számát, hogy később már csak annyit kelljen generálni \vspace*{-0.25cm}
+\item Ellenőrzi, hogy nem lett-e valakinek ily módon kiosztva az össes nap, ha igen, akkor kinullázza az összes többi napját \vspace*{-0.25cm}
+\item Eddigi lépések rögzítése \emph{wish} táblázatba
+\end{enumerate}
+\vspace{1cm}
+
+
+\subsection{Generálás}
+\hspace{\parindent} Generáláshoz szükséges változók:
+\vspace*{-0.3cm}
+\begin{itemize}
+\item[•] h : amíg nem 1 addig nem jó a generálása a 24-es kocsiknak \vspace*{-0.25cm}
+\item[•] h\_fin : amíg nem 1 addig nem jó a generálás \vspace*{-0.25cm}
+\item[•] nevek\_tmp : átmeneti táblázat, hogy a beosztás generálása során ne az eredetit írjuk át \vspace*{-0.25cm}
+\item[•] nevek\_nappalos\_tmp : átmeneti táblázat nappalosanak, ami mindenképpen kell, mert ugyanúgy fut le a generálás, akkor is, ha nincs nappalos kocsi, csak akkor ezt a táblázatot írja a program úgy, hogy nincs relevanciája \vspace*{-0.25cm}
+\item[•] nevek\_nice : \emph{niceness} szerinti legjobb generálást mentjük ide \vspace*{-0.25cm}
+\item[•] nice : eddigi legjobb beosztás értékelése \vspace*{-0.25cm}
+\item[•] nice\_tmp : újonann elkészített beosztás értékelése \vspace*{-0.25cm}
+\item[•] nice\_fin : megmutatja, hogy már van generálva beosztás \vspace*{-0.25cm}
+\item[•] tmp : átmeneti tömb 1 naphoz a sorsolásnak  \vspace*{-0.25cm}
+\item[•] g : generálások számlálója \vspace*{-0.25cm}
+\item[•] GEN\_MAX : generálások maximuma, ha elértük, akkor abbahagyja a további generálást, nehogy végtelen ciklusba keveredjen \vspace*{-0.25cm}
+\item[•] s : generálások státuszához (generálás folyamának kiírásához) \vspace*{-0.25cm}
+\item[•] save : mentések számozása \vspace*{-0.25cm}
+\item[•] IFSAVE : történt-e mentés
+\end{itemize}
+\vspace{1cm}
+
+
+\subsubsection{Generálás státuszának kiírása}
+\hspace{\parindent} Generálás után telítődő csíkkal jelzi, hogy hányad részénél tart a generálásnak (hasonlóan, mint amikor másolás történik a merevlemezeken).\\
+
+\noindent Kódrészlet:
+\begin{python}
+print('\nGeneralas:', '.'*10, end='')
+sys.stdout.flush()
+while h_fin == 0:
+	g += 1
+    # GENERALAS FOLYAMATAHOZ KIIRAS
+    if g % (GEN_MAX / 10) == 0:
+    		s = int(g/(GEN_MAX / 10))
+        print('\rGeneralas:', '|'*s+'.'*(10-s), end='')
+        sys.stdout.flush()
+\end{python}
+\vspace{1cm}
+
+
+\subsubsection{Generálás előkészítése}
+\hspace{\parindent} A generálás megkezdése előtt az eddig elkészített táblázatokat belemásoljuk az átmeneti (\emph{\_tmp}) táblázatokba. Amennyiben nincs nappalos, akkor az annak virtuálisan fenntartott táb\-lá\-zat\-ba csak a \emph{nevek}-et lehet (nincs is jelentősége, csak méretben megegyezzenek).\\
+
+\noindent Kódrészlet:
+\begin{python}
+e = 1                        # SORSOLAS PARAMETERE
+p_tmp = 2                    # KOCSIKHOZ TARTOZO PARAMETER MUTATOJA/INDEXE (EXCEL TABLAZATBAN)
+nevek_tmp = c.deepcopy(wish) # ATMENETI TABLAZAT MASOLASA: INICIALIZALAS
+if IFNAPPALOS == 1:          # NAPPALOS ATMENETI TABLAZAT MASOLASA: INICIALIZALAS
+	nevek_nappalos_tmp = c.deepcopy(wish_nappalos)
+else:
+	nevek_nappalos_tmp = c.deepcopy(nevek)
+\end{python}
+\hspace{\parindent} Ahol a \emph{p\_tmp} paraméter megmutatja, hogy a táblázatban melyik oszlop paraméterei tartoznak az adott kocsihoz (excel tábla piros része).
+\vspace{1cm}
+
+
+\subsubsection{Generálás folyamata}
+\hspace{\parindent} A generálás során egy \emph{for} ciklus megy végig a kocsikon  (\emph{k} paraméterrel) és ezen belül még egy a napokon (\emph{i} paraméterrel). Ellenőrzé, hogy az adott nap ki van már beosztva egy kocsira (korábban generált pl.), mert akkor az illetőhoz tartozó \emph{tmp} tömbbe 0 kerül. Illetve, ha az éppen vizsgált kocsira van már fix beosztása, akkor az a szám írandó be, mert az ezt követő \emph{draw} függvény, akkor fixen őt fogja visszaadni.\\
+
+\noindent Kódrészlet:
+\begin{python}
+for j in range(len(tmp)):
+    if nevek_tmp[j][i] == 6:  # HA MAR VALAKI BE VAN OSZTVA, AKKOR KISZEDJUK
+        tmp[j] = 0
+    elif nevek_tmp[j][i] == 7:
+        tmp[j] = 0
+    elif nevek_tmp[j][i] == 8:
+        tmp[j] = 0
+    elif nevek_tmp[j][i] == 9:
+        tmp[j] = 0
+    else:
+        tmp[j] = nevek_tmp[j][i] * nevek_tmp[j][p_tmp]
+    if nevek_tmp[j][i] == k:    # HA MAR VALAKI BE VAN OSZTVA AZ ADOTT KOCSIRA,
+        tmp[j] = k              # AUTOMATIKUSAN O FOGJA KAPNI A MUSZAKOT
+        nevek_tmp[j][1] += 1
+e = draw(tmp, k)
+\end{python}
+\vspace{1cm}
+
+\hspace{\parindent} Ha a \emph{draw} függvény -1-et ad vissza, akkor vissza kell lépni a generálás legelejére. Ehhez a két \emph{for} ciklusból \emph{break}-kel ki kell lépni és a \emph{while} ciklust pedig \emph{continue}-val folytatni kell.
+
+\indent Ha sikeres a sorsolás, azaz az \emph{e} paraméterbe kaptunk egy sorszámot, akkor az ehhez tartozó embernek be kell írni az adott kocsit, a következő napot 0-ra kell állítani, utána \emph{WEIGHT1} és \emph{WEIGHT2} paramétereket kell beállítani, amiket visszafelé is be kell írni, mert a következő kocsi műszakjainak a generálása során figyelembe kell venni, hogy már van műszak beírva a "közelben". Valamint ezzel párhuzamosan írjuk a nappalos kocsihoz tartozó táblázatot is. Majd megvizsgáljuk, hogy az adott nap valamelyik hétvége volt-e, ha igen, akkor az összes többi hétvégi naphoz tartozó számot 0.00001-re állítjuk.\\
+\indent Majd leellenőrizzük, hogy kiosztottuk-e már az adott embernek az összes műszakját. Amennyiben igen, akkor az összes többi napját 0-ra állítjuk (nappalos kocsira nem vonatkozik, annak külön számlálója van a műszakjainak).\\
+
+\noindent Kódrészlet:
+\begin{python}
+e = draw(tmp, k)
+if e == -1:
+    break
+nevek_tmp[e][i] = k  # k KOCSIK SZAMA
+nevek_nappalos_tmp[e][i] = 0
+nevek_tmp[e][1] -= 1
+# KOVETKEZO NAPOKHOZ SULYOK BEALLTASA
+if i + 1 <= time[-1]:
+    nevek_tmp[e][i + 1] = 0
+    nevek_nappalos_tmp[e][i + 1] = 0
+if i + 2 <= time[-1]:
+    if nevek_tmp[e][i + 2] in all_set:
+        pass
+    else:
+        nevek_tmp[e][i + 2] = WEIGHT1
+    if nevek_nappalos_tmp[e][i + 2] in all_set:
+        pass
+    else:
+        nevek_nappalos_tmp[e][i + 2] = WEIGHT1
+if i + 3 <= time[-1]:
+    if nevek_tmp[e][i + 3] in all_set:
+        pass
+    elif nevek_tmp[e][i + 3] == WEIGHT1:
+        pass
+    else:
+        nevek_tmp[e][i + 3] = WEIGHT2
+    if nevek_nappalos_tmp[e][i + 3] in all_set:
+        pass
+    elif nevek_nappalos_tmp[e][i + 3] == WEIGHT1:
+        pass
+    else:
+        nevek_nappalos_tmp[e][i + 3] = WEIGHT2
+# VISSZAFELE IS BEALLITJUK A SULYOKAT, HOGY A KOVETKEZO KOCSI GENERALASANAL FIGYELEMBE LEHESSEN VENNI
+if i - 1 >= time[0]:
+    nevek_tmp[e][i - 1] = 0
+    if nevek_nappalos_tmp[e][i - 1] in all_set:
+        pass
+    else:
+        nevek_tmp[e][i - 1] = WEIGHT1
+if i - 2 >= time[0]:
+    if nevek_tmp[e][i - 2] in all_set:
+        pass
+    else:
+        nevek_tmp[e][i - 2] = WEIGHT1
+    if nevek_nappalos_tmp[e][i - 2] in all_set:
+        pass
+    elif nevek_nappalos_tmp[e][i - 2] == WEIGHT1:
+        pass
+    else:
+        nevek_nappalos_tmp[e][i - 2] = WEIGHT2
+if i - 3 >= time[0]:
+    if nevek_tmp[e][i - 3] in all_set:
+        pass
+    elif nevek_tmp[e][i - 3] == WEIGHT1:
+        pass
+    else:
+        nevek_tmp[e][i - 3] = WEIGHT2
+# HA HETVEGE, AKKOR A TOVABBIAK ESELYENEK CSOKKENTESE
+if i in sat_set:
+    for l in sat:
+        if nevek[e][l] in all_set:
+            pass
+        else:
+            nevek[e][l] = 0.00001
+if i in sun_set:
+    for l in sun:
+        if nevek[e][l] in all_set:
+            pass
+        else:
+            nevek[e][l] = 0.00001
+# ELLENORZES, HOGY ELEG NAPOT KAPOTT-E
+if nevek_tmp[e][1] == 0:
+    for l in time:
+        if nevek_tmp[e][l] <= 1:
+            nevek_tmp[e][l] = 0
+\end{python}
+
+\hspace{\parindent} Ezt közvetlenül egy olyan rész követi, amely azt az esetet kezeli, ha az \emph{e} (-1)-gyel egyenlő, vagyis valamelyik ponton sikertelen lett a generálás.\\
+
+\noindent Kódrészlet:
+\begin{python}
+    if e == -1:
+        break
+if e == -1:
+    if g < (GEN_MAX) or nice_fin == 0:
+        continue
+\end{python}
+
+\hspace{\parindent} Az első \emph{if} után a \emph{break} a \emph{for} ciklusra vonatkozik, a második \emph{if} után megvizsgáljuk, hogy van-e még "idő" vagyis, hogy \emph{g < GEN\_MAX} és \emph{nice\_fin} jelenti, hogy már készült érvényes beosztás. Majd a \emph{continue} folytatja a \emph{while} ciklust, vagyis a generálást.
+\indent A generálást ellenőrzés követi, hogy érvényes beosztás készült-e. Ezt a \emph{check\_prog} végzi a korábban ismertetett módon. Egy feltételvizsgálatba beágyazva, mert ha már a legutolsó generálás történt vagyis a generálások számlálója \emph{g} elérte a \emph{GEN\_MAX}-ot, akkor nincs ellenörzés, hanem automatikusan továbblépünk. Később, ha az utolsó generálás sikertelen, akkor nem fogjuk használni.\\
+
+\hspace{\parindent} A 24-es kocsik beosztásának generálását a nappalos kocsi beosztása követi (amennyiben szükséges, vagyis \emph{IFNAPPALOS == 1} és előtte történt sikeres generálás, vagyis \emph{h == 1}) az előzőek mintájára.\\
+
+\noindent Kódrészlet:
+\begin{python}
+if IFNAPPALOS == 1:
+    if h == 1:
+        for i in time:
+            if i in not_nappalos:
+                pass
+            else:
+                for j in range(len(tmp)):
+                    if nevek_nappalos_tmp[j][i] == 9:   # HA MAR VALAKI BE VAN OSZTVA AZ ADOTT KOCSIRA,
+                        tmp[j] = 9                      # AUTOMATIKUSAN O FOGJA KAPNI A MUSZAKOT
+                        nevek_nappalos_tmp[j][2] += 1
+                    else:
+                        tmp[j] = nevek_nappalos_tmp[j][i]
+                e = draw(tmp, 9)
+                if e == -1:
+                    break
+                nevek_nappalos_tmp[e][i] = 9
+                nevek_nappalos_tmp[e][2] -= 1
+                # KOVETKEZO NAPOKHOZ SULYOK BEALLTASA
+                if i + 1 <= time[-1]:
+                    if nevek_nappalos_tmp[e][i + 1] in all_set:
+                        pass
+                    else:
+                        nevek_nappalos_tmp[e][i + 1] = WEIGHT1
+                if i + 2 < time[-1]:
+                    if nevek_nappalos_tmp[e][i + 2] in all_set:
+                        pass
+                    elif nevek_nappalos_tmp[e][i + 2] == WEIGHT1:
+                        pass
+                    else:
+                        nevek_nappalos_tmp[e][i + 2] = WEIGHT2
+                # ELLENORZES, HOGY ELEG NAPOT KAPOTT-E
+                if nevek_nappalos_tmp[e][2] == 0:
+                    for l in time:
+                        if nevek_nappalos_tmp[e][l] <= 1:
+                            nevek_nappalos_tmp[e][l] = 0
+\end{python}
+\pagebreak
+\hspace{\parindent} Ellenőrzés, hogy sikerült-e a generálás.\\
+
+\noindent Kódrészlet:
+\begin{python}
+        if e == -1:
+            if g < (GEN_MAX) or nice_fin == 0:
+                continue
+    if g < (GEN_MAX) or nice_fin == 0:
+        h_fin = check_nappalos_prog(nevek_nappalos_tmp,d,not_nappalos)
+    else:
+        h_fin = 1
+else:
+    h_fin = h
+\end{python}
+\vspace{1 cm}
+
+Eddig a pontig a program két úton juthat: \vspace{-0.3 cm}
+\begin{enumerate}
+\item Sikeres lett a generálás \vspace{-0.25 cm}
+\item Elértük a \emph{GEN\_MAX}-ot, de az utolsó próbálkozás sikertelen lett, vagyis \emph{e} (még)\\ \mbox{egyenlő -1-gyel}
+\end{enumerate}
+\vspace{0.5 cm}
+
+\hspace{\parindent} Ezután a kommenteknek megfelelően, a program feltételvizsgálatokkal a következő lépéseket hajtja végre: \vspace{-0.25 cm}
+\begin{enumerate}
+\item Nem kiosztott napok nullázása (minden 0 és 1 közé eső szám nullázása)\vspace{-0.25 cm}
+\item Generált táblázatok másolása \vspace{-0.25 cm}
+\item Szolgálati napokat külön összeszámoljuk, egyféle ellenőrzésképpen \vspace{-0.25 cm}
+\item Egybe írjuk a két táblázatot a \emph{nevek} táblázatba \vspace{-0.25 cm}
+\item Összehasonlítás az addigi legjobb beosztással (\emph{nice\_tmp} és \emph{nice}) \vspace{-0.25 cm}
+\item Amennyiben még nem értük el a \emph{GEN\_MAX}-ot, akkor folytatjuk a generálásokat \vspace{-0.25 cm}
+\item Generálások végeztével kirajzoltatjuk a legjobbat. Az átláthatóság kedvéért külön a 24-es kocsik és nappalos  kocsi beosztását. Ehhez azonban a \emph{nevek\_nice} legjobbnak vélt beosztást külön kell szedni a két táblázatba. Használatos táblázatok:
+\vspace{-0.3 cm}
+
+\begin{itemize}
+\item[•] nevek\_nice: 24-es kocsik és nappalos kocsi beosztását tartalmazza \vspace{-0.15 cm}
+\item[•] nevek: csak a 24-es kocsik beosztását tartalmazza \vspace{-0.15 cm}
+\item[•] nevek\_nappalos: csak a nappalos kocsi beosztását tartalmazza
+\end{itemize} \vspace*{-0.35 cm}
+\item Kirajzoltatás után összevetjük őket a korábban rögzített kéréseket tartalmazó táblázatokkal a \emph{compare} függvénnyel. \vspace{-0.25 cm}
+\end{enumerate}
+\vspace{0.5cm}
+\noindent Kódrészlet:
+\begin{python}
+if h_fin == 1:
+    nice_fin = 1
+    if e != -1:
+        # NEM KIOSZTOTT NAPOK NULLAZASA
+        for i in time:
+            for j in range(len(nevek_tmp)):
+                if nevek_tmp[j][i] <= 1:
+                    nevek_tmp[j][i] = 0
+                if nevek_nappalos_tmp[j][i] <= 1:
+                    nevek_nappalos_tmp[j][i] = 0
+        # TABLAZAT MASOLAS
+        nevek = c.deepcopy(nevek_tmp)
+        if IFNAPPALOS == 1:
+            nevek_nappalos = c.deepcopy(nevek_nappalos_tmp)
+        # SZOLGALATI NAPOK OSSZESZAMOLASA
+        for j in range(len(nevek)):
+            nevek[j][1] = 0
+            if IFNAPPALOS == 1:
+                nevek_nappalos[j][2] = 0
+        for j in range(len(nevek)):
+            for i in time:
+                if nevek[j][i] == 6:
+                    nevek[j][1] += 1
+                elif nevek[j][i] == 7:
+                    nevek[j][1] += 1
+                elif nevek[j][i] == 8:
+                    nevek[j][1] += 1
+                if IFNAPPALOS == 1:
+                    if nevek_nappalos[j][i] == 9:
+                        nevek_nappalos[j][2] += 1
+        # LEGJOBB KERESESE
+        # OSSZEMASOLAS nevek -BE
+        if IFNAPPALOS == 1:
+            for i in time:
+                for j in range(len(nevek)):
+                    if nevek_nappalos[j][i] > 1:
+                        nevek[j][i] = nevek_nappalos[j][i]
+            for j in range(len(nevek)):
+                nevek[j][2] = nevek_nappalos[j][2]
+        nice_tmp = niceness(nevek, d)
+        if nice_tmp > nice:
+            nice = nice_tmp
+            nevek_nice = c.deepcopy(nevek)
+    if g < GEN_MAX or nice_fin == 0:
+        h_fin = 0
+        # TABLAZAT MASOLAS
+        nevek = c.deepcopy(wish)
+        if IFNAPPALOS == 1:
+            nevek_nappalos = c.deepcopy(wish_nappalos)
+        continue
+    # KI AKARJUK RAJZOLTATNI A 24-ES ES NAPPALOS MUSZAKOKAT KULON
+    # MIVEL SOK GENERALAS TORTENT AZOTA, EZERT nevek_nice -T KELL SZETSZEDNI
+    for i in time:
+        for j in range(len(nevek_nice)):
+            if nevek_nice[j][i] > 1 and nevek_nice[j][i] != 9:
+                nevek[j][i] = nevek_nice[j][i]
+            else:
+                nevek[j][i] = 0
+            if IFNAPPALOS == 1:
+                if nevek_nice[j][i] == 9:
+                    nevek_nappalos[j][i] = nevek_nice[j][i]
+                else:
+                    nevek_nappalos[j][i] = 0
+    print('')
+    if IFNAPPALOS == 1:
+        print('Csak a 24-es kocsik muszakjai:')
+    niceprint(nevek, d, 3, 0)
+    compare(nevek, wish, d)
+    if IFNAPPALOS == 1:
+        print('\nCsak a nappalos kocsi muszakjai:')
+        niceprint(nevek_nappalos, d, 3, 1)
+        compare(nevek_nappalos, wish_nappalos, d)
+        print('\nOsszesitett:')
+        niceprint(nevek_nice, d, 3, 2)
+    # HA NINCS NAPPALOS AKKOR nevek_nice MEGEGYEZIK A nevek-KEL
+    check(nevek_nice, d, not_nappalos, IFNAPPALOS)
+\end{python}
+
+
+
+
+\subsection{Sikeres generálás utáni lehetőségek}
+\hspace{\parindent} Sikeres generálás esetén a következők közül lehet választani:
+\vspace*{-0.3 cm}
+\begin{itemize}
+\item[•] Új generálás \vspace*{-0.25 cm}
+\item[•] Mentés OMSZ-os beosztás formátumának megfelelően \vspace*{-0.25 cm}
+\item[•] OMSZ-os beosztásnak megfelelő kirajzoltatás \vspace*{-0.25 cm}
+\item[•] Kilépés
+\end{itemize}
+\vspace{1cm}
+
+
+\subsubsection{Új generálás}
+\hspace{\parindent} Ebben az esetben a generálás változóit kezdőértékre állítjuk, a véglegesített \emph{nevek} táblázatokba a mentett kérésekek megfelelő \emph{wish} táblázatokat másoljuk és a generálás sikerességét jelentő \emph{h\_fin} változót 0-ra állítjuk.\\
+
+\noindent Kódrészlet:
+\begin{python}
+if s == 'i' or s == 'I':
+    g = 0
+    nice = -100000
+    h_fin = 0
+    s = 'n'
+    nevek = c.deepcopy(wish)
+    if IFNAPPALOS == 1:
+        nevek_nappalos = c.deepcopy(wish_nappalos)
+    print('\nGeneralas:', '.' * 10, end='')
+    sys.stdout.flush()
+\end{python}
+\vspace{1cm}
+
+
+\subsubsection{Mentés}
+\hspace{\parindent} A mentés egy \emph{Generalt beosztasok.xlsx} excel fileba történik. Első mentés esetén létrehozza (megnyitja a filet), ha már létezett, akkor felülírja, ez esetben megkérdezi a program, hogy biztos akarjuk-e. A \emph{save} változó számának megfelelő számú lapot hozza létre a fileban, ily módon akármennyi generált beosztás elmenthető.
+\indent A mentés véglegesítéséhez rendesen ki kell lépni a programból (\emph{n} beadásával, vagyis hogy nem kérünk több generálást), mert a végén zárja véglegesítí az excell filet.\\
+
+\noindent Kódrészlet:
+\begin{python}
+elif s == 'm' or s == 'M':
+    save += 1
+    save_str = 'beosztas' + str(save)
+    if IFSAVE == 0:
+        print('\nAz eddig elmentett beosztasok a \'Generalt beosztasok\' \
+nevu fileban el fognak veszni. Biztos, hogy folytatja?')
+        s = input('i/n: ')
+        a = 0
+        if s == 'i' or s == 'I':
+            a = 1
+        if s == 'n' or s == 'N':
+            a = 1
+        while a != 1:
+            s = input('i/n: ')
+            if s == 'i' or s == 'I':
+                a = 1
+            if s == 'n' or s == 'N':
+                a = 1
+        if s == 'i' or s == 'I':
+            workbook = xlsxwriter.Workbook('Generalt beosztasok.xlsx')
+            IFSAVE = 1
+        else:
+            s = ''
+            save -= 1
+            print('\nSzeretne ujat generalni, elmenteni vagy OMSZ-os tablazatnak
+										megfelelo kirajzoltatast?')
+            continue
+    worksheet = workbook.add_worksheet(save_str)
+    row = 1
+    column = 0
+    # NAPOK SORANAK KIIRATASA
+    for i in range(d):
+        worksheet.write(row - 1, column + i + 1, i + 1)
+    for j in range(len(nevek)):
+        worksheet.write(row + 2 * j, column, nevek[j][0])
+        for i in time:
+            if nevek[j][i] == 0:
+                worksheet.write(row + 2 * j, column + i - p, None)
+            elif nevek[j][i] == 6:
+                worksheet.write(row + 2 * j, column + i - p, 7)
+            elif nevek[j][i] == 7:
+                worksheet.write(row + 2 * j, column + i - p, 7)
+            elif nevek[j][i] == 8:
+                worksheet.write(row + 2 * j, column + i - p, 8)
+            elif nevek[j][i] == 9:
+                worksheet.write(row + 2 * j, column + i - p, '7n')
+            else:
+                worksheet.write(row + 2 * j, column + i - p, None)
+        for i in time:
+            if nevek[j][i] == 0:
+                if i > time[0]:
+                    if nevek[j][i - 1] == 6:
+                        worksheet.write(row + 2 * j + 1, column + i - p, 7)
+                    elif nevek[j][i - 1] == 7:
+                        worksheet.write(row + 2 * j + 1, column + i - p, 7)
+                    elif nevek[j][i - 1] == 8:
+                        worksheet.write(row + 2 * j + 1, column + i - p, 8)
+                    else:
+                        worksheet.write(row + 2 * j + 1, column + i - p, None)
+                else:
+                    worksheet.write(row + 2 * j + 1, column + i - p, None)
+            elif nevek[j][i] == 6:
+                worksheet.write(row + 2 * j + 1, column + i - p, 'e')
+            elif nevek[j][i] == 7:
+                worksheet.write(row + 2 * j + 1, column + i - p, 'p')
+            elif nevek[j][i] == 8:
+                worksheet.write(row + 2 * j + 1, column + i - p, None)
+            elif nevek[j][i] == 9:
+                worksheet.write(row + 2 * j + 1, column + i - p, 19)
+            else:
+                worksheet.write(row + 2 * j + 1, column + i - p, None)
+    print('\nA mentes veglegesitesehez miutan nem ker tobb generalast az \'n\' beadasaval lepjen ki.')
+    print('Szeretne ujat generalni, elmenteni vagy OMSZ-os tablazatnak megfelelo kirajzoltatast?')
+    s = ''
+\end{python}
+
+
+
+\subsubsection{OMSZ-os kirajzoltatás}
+\hspace{\parindent} Simán a \emph{niceprint} függvénnyel történik.
+\vspace{1cm}
+
+
+\subsubsection{Kilépés}
+\hspace{\parindent} A program akkor fut teljesen végig, amikor arra a kérdésére, hogy szeretnénk-e még beosztást generálni nemmel, vagyis \emph{n} beadásával válaszolunk. Ez abban az esetben fontos, ha mentettünk beosztást, mert azok csak ebben az esetben lesznek elmentve.\\
+
+\noindent Kódrészlet:
+\begin{python}
+# MENTES VEGLEGESITESE
+if IFSAVE == 1:
+    OK = 0
+    while OK == 0:
+        try:
+            workbook.close()
+            OK = 1
+            print('\nSikeres mentes.')
+        except:
+            input('A mentes veglegesitesehez zarja be a hozza tartozo excell filet!')
+input('\nSalut.')
+\end{python}
+
+\end{document}
